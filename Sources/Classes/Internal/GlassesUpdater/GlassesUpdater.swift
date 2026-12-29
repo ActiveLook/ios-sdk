@@ -65,43 +65,8 @@ internal class GlassesUpdater {
 
     private var vcResult: VersionCheckResult?
 
-    private enum SoftwareAsset {
-        case firmware(Firmware)
-        case configuration(String)
-    }
-
-    private struct Authorization {
-        let software: SoftwareAsset
-        var decision: Bool?
-
-        init(_ asset: SoftwareAsset) {
-            self.software = asset
-        }
-    }
-
-    private var authorization: Authorization? {
-        didSet {
-            guard let authorization = authorization else {
-                return
-            }
-
-            guard let decision = authorization.decision else {
-                return
-            }
-
-            guard decision else {
-                sdk?.updateParameters.notify(.updateFailed)
-                return
-            }
-
-            switch authorization.software {
-            case .firmware(let firmware):
-                updateFirmware(using: firmware)
-            case .configuration(let cfg):
-                updateConfiguration(with: cfg)
-            }
-        }
-    }
+    /// The update that the application has not accepted or skipped yet
+    private var pendingAnswer: PendingUpdateAnswer?
 
     // MARK: - Life cycle
 
@@ -130,6 +95,9 @@ internal class GlassesUpdater {
         self.successClosure = successClosure
         self.errorClosure = errorClosure
 
+        pendingAnswer?.cancel()
+        pendingAnswer = nil
+
         versionChecker = VersionChecker()
 
         // TODO: ASANA task "Check glasses FW version <= SDK version" – https://app.asana.com/0/1201639829815358/1202209982822311 – 220504
@@ -146,6 +114,9 @@ internal class GlassesUpdater {
     }
 
     func abort() -> Void {
+        pendingAnswer?.cancel()
+        pendingAnswer = nil
+
         versionChecker?.abort()
         versionChecker = nil
 
@@ -254,15 +225,24 @@ internal class GlassesUpdater {
 
     private func askUpdateAuthorization(for firmware: Firmware)
     {
-        guard let sdkGU = sdk?.updateParameters.createSDKGU(.updatingFw) else {
-            fatalError("cannot create SDKGlassesUpdate from .updatingFW")
-        }
+        askUpdateAuthorization(for: .updatingFw,
+                               onAccept: { self.updateFirmware(using: firmware) },
+                               onSkip: { self.checkConfigurationRecency() })
+    }
 
-        // the decision is processed via an observer on `self.authorisation`
-        self.authorization = Authorization(.firmware(firmware))
-        sdk?.updateParameters.updateAvailableClosure(sdkGU, {
-            self.authorization?.decision = true
-        })
+    /// The application can answer at any time, and from any thread.
+    private func askUpdateAuthorization(for state: UpdateState,
+                                        onAccept: @escaping () -> Void,
+                                        onSkip: @escaping () -> Void)
+    {
+        guard let sdk = sdk else { return }
+
+        let answer = PendingUpdateAnswer(onAccept: onAccept, onSkip: onSkip)
+        pendingAnswer = answer
+
+        let update = sdk.updateParameters.createSDKGU(state)
+        update.skipClosure = { answer.skip() }
+        sdk.updateParameters.updateAvailableClosure(update, { answer.accept() })
     }
 
     private func updateFirmware(using firmware: Firmware)
@@ -387,14 +367,9 @@ internal class GlassesUpdater {
 
     private func askUpdateAuthorization(for configuration: String)
     {
-        guard let sdkGU = sdk?.updateParameters.createSDKGU(.updatingConfig) else {
-            fatalError("cannot create SDKGlassesUpdate from .updatingConfig")
-        }
-        // the decision is processed via an observer on `self.authorisation`
-        self.authorization = Authorization(.configuration(configuration))
-        sdk?.updateParameters.updateAvailableClosure(sdkGU, {
-            self.authorization?.decision = true
-        })
+        askUpdateAuthorization(for: .updatingConfig,
+                               onAccept: { self.updateConfiguration(with: configuration) },
+                               onSkip: { self.configurationIsUpToDate() })
     }
 
 

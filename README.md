@@ -104,6 +104,21 @@ discoveredGlasses.connect(
 })
 ```
 
+### Updates
+
+If an update is available for the glasses, `onUpdateAvailableCallback` is called before `onGlassesConnected`. Install the update or skip it: the connection waits for your answer, so you can ask the user first.
+
+```swift
+onUpdateAvailableCallback: { (update, authorize) in
+    let alert = UIAlertController(title: "Update available", message: nil, preferredStyle: .alert)
+    alert.addAction(UIAlertAction(title: "Update now", style: .default) { _ in authorize() })
+    alert.addAction(UIAlertAction(title: "Not now", style: .cancel) { _ in update.skip() })
+    viewController.present(alert, animated: true)
+}
+```
+
+`update.getState()` is `.UPDATING_FIRMWARE` or `.UPDATING_CONFIGURATION`. If the glasses are disconnected before you answer, `onUpdateFailureCallback` is called and your answer is ignored. A skipped update is available again at the next connection.
+
 If you need to share the `Glasses` object between several View Controllers, and you find it hard or inconvenient to hold onto the `onGlassesDisconnected` callback, you can reset it or provide a new one by using the `onDisconnect()` method on the `Glasses` object:
 
 ```swift

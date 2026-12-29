@@ -1,5 +1,12 @@
 # CHANGELOG
 
+## Unreleased
+
+### New Features
+
+- `onUpdateAvailableCallback`: the update can be accepted later, for example after asking the user
+- Add `SdkGlassesUpdate.skip`, to connect to the glasses without installing an available update
+
 ## Version 4.5.5
 
 ### Fixes
