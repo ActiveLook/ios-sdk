@@ -20,7 +20,7 @@ import CoreBluetooth
 // MARK: -  Type Alias
 
 public typealias StartClosureSignature = (SdkGlassesUpdate) -> Void
-public typealias UpdateAvailableClosureSignature = (SdkGlassesUpdate, () -> Void) -> Void
+public typealias UpdateAvailableClosureSignature = (SdkGlassesUpdate, @escaping () -> Void) -> Void
 public typealias ProgressClosureSignature = (SdkGlassesUpdate) -> Void
 public typealias SuccessClosureSignature = (SdkGlassesUpdate) -> Void
 public typealias FailureClosureSignature = (SdkGlassesUpdate) -> Void
@@ -105,7 +105,8 @@ public class ActiveLookSDK {
     ///     - onUpdateAvailableCallback: callback asynchronously called when an update is available.
     ///         Together with a GlassesUpdate object, an anonymous function is transmited.
     ///         To accept and proceed with an update, call this anonymous function.
-    ///         To refuse an update, do nothing.
+    ///         To connect without installing the update, call `skip()` on the GlassesUpdate object.
+    ///         Both can be called later, for example after asking the user. The glasses are not connected until then.
     ///     - onUpdateProgress:  callback asynchronously called when an update progress.
     ///     - onUpdateSuccess:  callback asynchronously called when an update succeed.
     ///     - onUpdateError:  callback asynchronously called when an update fails.

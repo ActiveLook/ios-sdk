@@ -50,6 +50,9 @@ public class SdkGlassesUpdate: GlassesUpdate {
     private var sourceConfigurationVersion: String
     private var targetConfigurationVersion: String
 
+    /// Only set for the update given to `onUpdateAvailableCallback`
+    internal var skipClosure: (() -> Void)?
+
     internal init(for discoveredGlasses: DiscoveredGlasses?,
                   state : State = .DOWNLOADING_FIRMWARE,
                   progress: Double = 0,
@@ -99,6 +102,14 @@ public class SdkGlassesUpdate: GlassesUpdate {
 
     public func getTargetConfigurationVersion() -> String {
         return targetConfigurationVersion
+    }
+
+    /// Connect to the glasses without installing this update. It will be available again at the next connection.
+    ///
+    /// Only for the update given to `onUpdateAvailableCallback`: it does nothing for the other ones, or if the update was
+    /// already accepted or skipped. It can be called later and from any thread.
+    public func skip() {
+        skipClosure?()
     }
 
     public func description() -> String {
