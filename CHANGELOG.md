@@ -11,6 +11,8 @@
 
 - Support Engo 3 firmware update (iOS only: on watchOS, the glasses connect without being updated)
 - Support color glasses: `isColorCapable`, `color`, `txt`, and image format `RG_COLOR_8BPP`
+- Add `ColorCode`, with the main colors and the conversion from red and green levels
+- Add `ImageConverter.fitToDisplay`, to shrink photos to the display and apply their orientation
 - Add `grayscale`
 - Add `imgSave(id:imageData:imgSaveFmt:)` for images that are already encoded, and `ImageConverter.compressHeatshrink`
 - Add `setWriteWithResponse`

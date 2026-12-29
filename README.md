@@ -43,15 +43,16 @@ Engo 3 has a red-green display. Check `glasses.isColorCapable()` before using co
 
 ```swift
 if glasses.isColorCapable() {
-    glasses.color(level: 0x3C)      // a red-green color code
+    glasses.color(level: ColorCode.red) // a red-green color code
 } else {
-    glasses.color(level: 15)        // a grey level, between 0 and 15
+    glasses.color(level: 15)            // a grey level, between 0 and 15
 }
 ```
 
-- The color codes are in the palette of the [ActiveLook API documentation](https://github.com/ActiveLook/Activelook-API-Documentation).
+- `ColorCode` has the main colors, and `ColorCode.from(red:green:)` gives the code of any mix. All the codes are in the palette of the [ActiveLook API documentation](https://github.com/ActiveLook/Activelook-API-Documentation).
 - On these glasses, `color` and `txt` expect a color code. Use `grayscale(level:)` for a grey level.
 - `imgSave(id:image:imgSaveFmt:)` with `.RG_COLOR_8BPP` keeps the red and green of each pixel, and ignores blue: white and greys look yellow, and pure blue is black. This is the same conversion as in the Android demo app. To choose the codes yourself, use `imgSave(id:imageData:imgSaveFmt:)`.
+- Images are sent at their full size. Use `ImageConverter.fitToDisplay(_:)` first for photos: it shrinks them to fit the display and applies their orientation. It works with every format, on all glasses.
 - The firmware can be updated from iOS, but not from watchOS.
 
 ## Example

@@ -133,6 +133,72 @@ final class Engo3Tests: XCTestCase {
         XCTAssertEqual(ImageMDP08.colorCode(r: 15, g: 16), 0x01)
     }
 
+    func test_colorCode_constantsMatchLevels() {
+        XCTAssertEqual(ColorCode.from(red: 0, green: 0), ColorCode.black)
+        XCTAssertEqual(ColorCode.from(red: 32, green: 0), ColorCode.dimRed)
+        XCTAssertEqual(ColorCode.from(red: 255, green: 0), ColorCode.red)
+        XCTAssertEqual(ColorCode.from(red: 0, green: 32), ColorCode.dimGreen)
+        XCTAssertEqual(ColorCode.from(red: 0, green: 255), ColorCode.green)
+        XCTAssertEqual(ColorCode.from(red: 255, green: 96), ColorCode.orange)
+        XCTAssertEqual(ColorCode.from(red: 255, green: 255), ColorCode.yellow)
+    }
+
+    // MARK: - Fit to display
+
+    /// The left half is red, and the right half is green
+    private func redGreenImage(width: Int, height: Int, scale: CGFloat = 1,
+                               orientation: UIImage.Orientation = .up) throws -> UIImage {
+        let context = try XCTUnwrap(CGContext(
+            data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
+            space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+        context.setFillColor(red: 1, green: 0, blue: 0, alpha: 1)
+        context.fill(CGRect(x: 0, y: 0, width: width / 2, height: height))
+        context.setFillColor(red: 0, green: 1, blue: 0, alpha: 1)
+        context.fill(CGRect(x: width / 2, y: 0, width: width - width / 2, height: height))
+        return UIImage(cgImage: try XCTUnwrap(context.makeImage()), scale: scale, orientation: orientation)
+    }
+
+    func test_fitToDisplay_shrinksWithoutEnlarging() throws {
+        let cases: [(width: Int, height: Int, scale: CGFloat, fitted: [Int])] = [
+            (4000, 3000, 1, [304, 228]), // limited by the width
+            (1000, 2000, 1, [128, 256]), // limited by the height
+            (608, 512, 2, [304, 256]),   // the scale of the screen does not matter
+            (100, 50, 1, [100, 50]),
+            (100, 50, 2, [100, 50]),
+            (5000, 1, 1, [304, 1])
+        ]
+        for (width, height, scale, fitted) in cases {
+            let image = ImageConverter.fitToDisplay(try redGreenImage(width: width, height: height, scale: scale))
+            let cgImage = try XCTUnwrap(image.cgImage)
+            XCTAssertEqual([cgImage.width, cgImage.height], fitted, "\(width) x \(height)")
+        }
+    }
+
+    func test_fitToDisplay_appliesOrientation() throws {
+        // Position of red once the photo is upright
+        let cases: [(orientation: UIImage.Orientation, redRows: Range<Int>, redColumns: Range<Int>)] = [
+            (.up, 0..<100, 0..<100),
+            (.down, 0..<100, 100..<200),
+            (.right, 0..<100, 0..<100), // red at the top
+            (.left, 100..<200, 0..<100) // red at the bottom
+        ]
+        for (orientation, redRows, redColumns) in cases {
+            let image = ImageConverter.fitToDisplay(try redGreenImage(width: 200, height: 100, orientation: orientation))
+            let pixels = image.getPixels() // reads the bytes like the grey formats
+            let isUpright = orientation == .up || orientation == .down
+            XCTAssertEqual([pixels[0].count, pixels.count], isUpright ? [200, 100] : [100, 200])
+
+            for (y, row) in pixels.enumerated() {
+                for (x, pixel) in row.enumerated() {
+                    let isRed = redRows.contains(y) && redColumns.contains(x)
+                    guard pixel.r == (isRed ? 255 : 0), pixel.g == (isRed ? 0 : 255), pixel.b == 0 else {
+                        return XCTFail("orientation \(orientation.rawValue): wrong color at \(x), \(y)")
+                    }
+                }
+            }
+        }
+    }
+
     func test_convertRG8bpp_rotatesAndIgnoresByteOrder() throws {
         // 2 x 2: red, green / blue, transparent
         let rgba: [[UInt8]] = [[255, 0, 0, 255], [0, 255, 0, 255], [0, 0, 255, 255], [0, 0, 0, 0]]

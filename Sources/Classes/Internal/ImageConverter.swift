@@ -103,6 +103,39 @@ public class ImageConverter {
         return ImageData()
     }
 
+    //MARK: - Prepare images
+
+    /// Shrink an image to fit the display (304 x 256), keeping its proportions. Smaller images are not enlarged.
+    ///
+    /// The orientation of photos is applied: the other methods ignore it, so photos could be displayed sideways.
+    /// - Parameter image: The image to save or stream, in any format
+    public static func fitToDisplay(_ image: UIImage) -> UIImage {
+        let width = image.size.width * image.scale, height = image.size.height * image.scale
+        guard width > 0, height > 0 else { return image }
+
+        let ratio = min(304 / width, 256 / height, 1)
+        let size = CGSize(width: max(1, (width * ratio).rounded()), height: max(1, (height * ratio).rounded()))
+
+        // The grey formats read the bytes of the image, and expect them in this order
+        guard let context = CGContext(data: nil,
+                                      width: Int(size.width),
+                                      height: Int(size.height),
+                                      bitsPerComponent: 8,
+                                      bytesPerRow: 0,
+                                      space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                                      bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return image }
+        context.interpolationQuality = .high
+
+        // UIKit has its origin at the top left, Core Graphics at the bottom left
+        context.translateBy(x: 0, y: size.height)
+        context.scaleBy(x: 1, y: -1)
+        UIGraphicsPushContext(context)
+        image.draw(in: CGRect(origin: .zero, size: size))
+        UIGraphicsPopContext()
+
+        return context.makeImage().map { UIImage(cgImage: $0) } ?? image
+    }
+
     //MARK: - Convert pixels to specific format without compression
     private func convert(img: UIImage, fmt: ImgSaveFmt) -> [[Int]]{
         var convert : [[Int]] = [[]]
