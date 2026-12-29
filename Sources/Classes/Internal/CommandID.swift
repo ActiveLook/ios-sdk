@@ -35,7 +35,7 @@ internal enum CommandID: UInt8 {
     case gesture = 0x21
     case als = 0x22
 
-    case color = 0x30
+    case grayscale = 0x30
     case point = 0x31
     case line = 0x32
     case rect = 0x33
@@ -47,6 +47,8 @@ internal enum CommandID: UInt8 {
     case holdFlush = 0x39
 
     case widget = 0x3A
+    case color = 0x3D       // color glasses only
+    case txtColor = 0x3E    // color glasses only
     
     case qspiErase = 0x0D
     case qspiWrite = 0x0E
@@ -116,4 +118,5 @@ internal enum CommandID: UInt8 {
 
     case shutdown = 0xE0
     case reset = 0xE1
+    case error = 0xE2
 }

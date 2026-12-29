@@ -52,6 +52,9 @@ internal class GlassesUpdater {
     private var errorClosure: ( (GlassesUpdateError) -> Void )?
 
     private var firmwareUpdater: FirmwareUpdater?
+    #if os(iOS)
+    private var mcuMgrFirmwareUpdater: McuMgrFirmwareUpdater?
+    #endif
     private var versionChecker: VersionChecker?
     private var downloader: Downloader?
 
@@ -154,6 +157,11 @@ internal class GlassesUpdater {
 
 //        firmwareUpdater.abort() // TODO: ...
         firmwareUpdater = nil
+
+        #if os(iOS)
+        mcuMgrFirmwareUpdater?.abort()
+        mcuMgrFirmwareUpdater = nil
+        #endif
     }
 
 
@@ -217,6 +225,14 @@ internal class GlassesUpdater {
             dlog(message: "Firmware needs update",
                  line: #line, function: #function, file: #fileID)
 
+            #if !os(iOS)
+            // These glasses cannot be updated from this platform (watchOS), but they can still be used.
+            if glasses!.getDeviceInformation().usesMcuMgr {
+                checkConfigurationRecency()
+                return
+            }
+            #endif
+
             // If battery level is < 10, update is stopped here, and will start back only when > 10
             guard let bl = batteryLevel, bl >= 10 else {
                 glasses?.subscribeToBatteryLevelNotifications(onBatteryLevelUpdate: {
@@ -276,6 +292,17 @@ internal class GlassesUpdater {
             return
         }
 
+        #if os(iOS)
+        if glasses!.getDeviceInformation().usesMcuMgr {
+            mcuMgrFirmwareUpdater = McuMgrFirmwareUpdater(glasses: glasses!,
+                                                          sdk: sdk,
+                                                          onSuccess: { self.waitingForGlassesReboot() },
+                                                          onError: { error in self.failed(with: error) })
+            mcuMgrFirmwareUpdater?.update(with: firmware)
+            return
+        }
+        #endif
+
         firmwareUpdater = FirmwareUpdater(onSuccess: { self.waitingForGlassesReboot() },
                                           onError: { error in self.failed(with: error) })
 
@@ -289,12 +316,7 @@ internal class GlassesUpdater {
             return
         }
         
-        guard let glassesHWVersion = glasses!.getDeviceInformation().hardwareVersion else{
-            failed(with: GlassesUpdateError.glassesUpdater(message: "Can't retrieve Glasses HW version"))
-            return
-        }
-        
-        firmwareUpdater?.update(glasses!, with: firmware, glassesFwVersion: glassesFWVersion, glassesHWVersion: glassesHWVersion)
+        firmwareUpdater?.update(glasses!, with: firmware, glassesFwVersion: glassesFWVersion)
     }
 
 

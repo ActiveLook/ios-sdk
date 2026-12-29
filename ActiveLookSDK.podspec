@@ -8,7 +8,7 @@
 
 Pod::Spec.new do |s|
   s.name             = 'ActiveLookSDK'
-  s.version          = '4.5.5'
+  s.version          = '4.6.0'
   s.summary          = 'An iOS library to interact with ActiveLook eyewear'
   s.description      = <<-DESC
 This CocoaPod provides the ability to connect to ActiveLook eyewear running
@@ -22,8 +22,9 @@ a firmware >= 4.0.0  and send various commands
   s.source_files     = 'Sources/**/*'
   s.swift_version    = '5.0'
 
-  s.ios.deployment_target       = '12.0'
+  s.ios.deployment_target       = '13.0'
   s.watchos.deployment_target   = '6.0'
 
-  s.dependency "iOSMcuManagerLibrary", "1.9.0"
+  # Nordic's library does not support watchOS.
+  s.ios.dependency "iOSMcuManagerLibrary", "~> 1.15.2"
 end

@@ -43,4 +43,17 @@ public class ImageData {
         self.data = data
         self.size = size
     }
+
+    /// The first chunk of an `imgSave` command
+    internal func saveHeader(id: UInt8, fmt: ImgSaveFmt) -> [UInt8] {
+        return [id] + size.asUInt8Array + width.asUInt8Array + [fmt.rawValue]
+    }
+
+    /// The size of the chunks following the header
+    internal func chunkSize(max: Int, fmt: ImgSaveFmt) -> Int {
+        guard fmt == .MONO_1BPP, width > 0 else { return max }
+        // In 1bpp, a line can't be truncated between two chunks
+        let bytesPerLine = (Int(width) + 7) / 8
+        return bytesPerLine > max ? max : max - max % bytesPerLine
+    }
 }
