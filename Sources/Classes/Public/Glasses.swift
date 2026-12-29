@@ -870,7 +870,7 @@ public class Glasses {
 
     /// Save an image in color. Only for color glasses, see `isColorCapable()`.
     ///
-    /// The display only has shades of red, green and their mixes: each pixel is saved with the closest one.
+    /// The display only has 9 levels of red and green, and their mixes. Blue is ignored: white and greys look yellow.
     /// To choose the colors, encode the image yourself and use `imgSave(id:imageData:imgSaveFmt:)`.
     /// - Parameters:
     ///     - id: The id of the image to save

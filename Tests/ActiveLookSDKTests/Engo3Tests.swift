@@ -123,16 +123,19 @@ final class Engo3Tests: XCTestCase {
         XCTAssertEqual(ImageConverter.compressHeatshrink(pixels), documented)
     }
 
-    func test_colorCode_picksClosestColor() {
-        XCTAssertEqual(ImageMDP08.colorCode(r: 0, g: 0, b: 0), 0x00)
-        XCTAssertEqual(ImageMDP08.colorCode(r: 255, g: 112, b: 0), 0x3C)
-        XCTAssertEqual(ImageMDP08.colorCode(r: 147, g: 196, b: 0), 0xC3)
-        XCTAssertEqual(ImageMDP08.colorCode(r: 0, g: 0, b: 255), 0x00)
+    func test_colorCode_matchesAndroidDemo() {
+        XCTAssertEqual(ImageMDP08.colorCode(r: 0, g: 0), 0x00)
+        XCTAssertEqual(ImageMDP08.colorCode(r: 255, g: 0), 0x3C)
+        XCTAssertEqual(ImageMDP08.colorCode(r: 0, g: 255), 0xC3)
+        XCTAssertEqual(ImageMDP08.colorCode(r: 255, g: 255), 0xFF)
+        // 128 is level 4 of 8, and levels change halfway: 15 is level 0, 16 is level 1
+        XCTAssertEqual(ImageMDP08.colorCode(r: 128, g: 128), 0x18 | 0x81)
+        XCTAssertEqual(ImageMDP08.colorCode(r: 15, g: 16), 0x01)
     }
 
     func test_convertRG8bpp_rotatesAndIgnoresByteOrder() throws {
-        // 2 x 2: orange, green / black, transparent
-        let rgba: [[UInt8]] = [[255, 112, 0, 255], [147, 196, 0, 255], [0, 0, 0, 255], [0, 0, 0, 0]]
+        // 2 x 2: red, green / blue, transparent
+        let rgba: [[UInt8]] = [[255, 0, 0, 255], [0, 255, 0, 255], [0, 0, 255, 255], [0, 0, 0, 0]]
         let bgra = rgba.map { [$0[2], $0[1], $0[0], $0[3]] }
 
         let rgbaInfo = CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedLast.rawValue)

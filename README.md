@@ -51,7 +51,7 @@ if glasses.isColorCapable() {
 
 - The color codes are in the palette of the [ActiveLook API documentation](https://github.com/ActiveLook/Activelook-API-Documentation).
 - On these glasses, `color` and `txt` expect a color code. Use `grayscale(level:)` for a grey level.
-- `imgSave(id:image:imgSaveFmt:)` with `.RG_COLOR_8BPP` picks the closest color of the palette for each pixel. This is an approximation: for example, the display has no blue, so blue becomes black. To choose the codes yourself, use `imgSave(id:imageData:imgSaveFmt:)`.
+- `imgSave(id:image:imgSaveFmt:)` with `.RG_COLOR_8BPP` keeps the red and green of each pixel, and ignores blue: white and greys look yellow, and pure blue is black. This is the same conversion as in the Android demo app. To choose the codes yourself, use `imgSave(id:imageData:imgSaveFmt:)`.
 - The firmware can be updated from iOS, but not from watchOS.
 
 ## Example
