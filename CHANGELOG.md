@@ -15,7 +15,7 @@
 - Add `ImageConverter.fitToDisplay`, to shrink photos to the display and apply their orientation
 - Add `grayscale`
 - Add `imgSave(id:imageData:imgSaveFmt:)` for images that are already encoded, and `ImageConverter.compressHeatshrink`
-- Add `setWriteWithResponse`
+- Add `setWriteWithResponse`, to send short commands without waiting for the glasses to acknowledge them
 
 ### Fixes
 

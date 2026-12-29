@@ -312,7 +312,7 @@ public class Glasses {
     {
         while flowControlState == .on, rxCharacteristicState == .available, let rxCharacteristic = rxCharacteristic {
 
-            let type = writeType(for: rxCharacteristic)
+            var type = writeType(for: rxCharacteristic)
             var maxLength = availableMTU
 
             if type == .withoutResponse {
@@ -322,6 +322,13 @@ public class Glasses {
                 }
                 // Longer writes are silently dropped by CoreBluetooth
                 maxLength = min(maxLength, peripheral.maximumWriteValueLength(for: .withoutResponse))
+            }
+
+            // Without response, iOS queues many writes before the glasses can ask to stop: their buffer overflows and
+            // images are corrupted. What does not fit in one write is sent with response, one write at a time.
+            if type == .withoutResponse, commandQueue.isLonger(than: maxLength) {
+                type = .withResponse
+                maxLength = availableMTU
             }
 
             guard let value = commandQueue.dequeue(maxLength: maxLength) else {
@@ -483,7 +490,9 @@ public class Glasses {
     }
 
     /// Choose how commands are written over Bluetooth. By default, the glasses acknowledge every write.
-    /// - Parameter on: false to write without response, which is faster but not acknowledged. It is ignored if the glasses do not support it.
+    /// - Parameter on: false to write short commands without response, which is faster but not acknowledged. Images, fonts
+    ///   and everything else that needs several writes are still acknowledged, because the glasses would lose data.
+    ///   It is ignored if the glasses do not support it.
     public func setWriteWithResponse(_ on: Bool) {
         writeWithResponse = on
         sendBytes()
@@ -1999,6 +2008,18 @@ public class Glasses {
                 }
 
                 elements.append(contentsOf: tempQueue)
+            }
+        }
+
+        func isLonger(than maxLength: Int) -> Bool
+        {
+            return dispatchQueue.sync
+            {
+                var length = 0
+                return elements.contains { element in
+                    length += element.count
+                    return length > maxLength
+                }
             }
         }
 
