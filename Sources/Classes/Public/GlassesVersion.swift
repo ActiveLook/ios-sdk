@@ -66,6 +66,23 @@ public struct FirmwareVersion: SoftwareClassProtocol, Equatable {
         }
     }
 
+    /// The numbers of a version such as `4.12`, `v4.11.2b` or `v4.13.1-rc2`. Missing numbers are 0.
+    internal static func parse(_ version: String) -> FirmwareVersion {
+        let numbers = version
+            .prefix { $0 != "-" }
+            .components(separatedBy: CharacterSet.decimalDigits.inverted)
+            .compactMap { Int($0) }
+
+        return FirmwareVersion(major: numbers.count > 0 ? numbers[0] : 0,
+                               minor: numbers.count > 1 ? numbers[1] : 0,
+                               patch: numbers.count > 2 ? numbers[2] : 0)
+    }
+
+    internal func compare(to other: FirmwareVersion) -> ComparisonResult {
+        if self == other { return .orderedSame }
+        return self > other ? .orderedDescending : .orderedAscending
+    }
+
     public static func ==(lhs: FirmwareVersion, rhs: FirmwareVersion) -> Bool {
         return lhs.major == rhs.major && lhs.minor == rhs.minor && lhs.patch == rhs.patch
     }

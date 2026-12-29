@@ -53,4 +53,16 @@ public struct DeviceInformation {
         self.firmwareVersion = firmwareVersion
         self.softwareVersion = softwareVersion
     }
+
+    // The hardware version looks like `ALK03-MDP08ACRG`: `ALKxx` is the board, `MDPxx` the display.
+
+    /// Color display (MDP08), rather than a grey level one (MDP05)
+    internal var hasColorDisplay: Bool {
+        return hardwareVersion?.contains("MDP08") ?? false
+    }
+
+    /// Firmware updated with Nordic's MCUmgr (Engo 3), rather than SUOTA
+    internal var usesMcuMgr: Bool {
+        return hardwareVersion?.hasPrefix("ALK03") ?? false
+    }
 }

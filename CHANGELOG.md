@@ -1,5 +1,26 @@
 # CHANGELOG
 
+## Version 4.6.0
+
+### Breaking Change
+
+- CocoaPods: the minimum iOS version is now 13.0
+- On color glasses (Engo 3), the values given to `color` and `txt` are red-green color codes instead of grey levels. Use `grayscale` for grey levels. Nothing changes on other glasses.
+
+### New Features
+
+- Support Engo 3 firmware update (iOS only: on watchOS, the glasses connect without being updated)
+- Support color glasses: `isColorCapable`, `color`, `txt`, and image format `RG_COLOR_8BPP`
+- Add `grayscale`
+- Add `imgSave(id:imageData:imgSaveFmt:)` for images that are already encoded, and `ImageConverter.compressHeatshrink`
+- Add `setWriteWithResponse`
+
+### Fixes
+
+- Responses are no longer lost after receiving several of them in one notification
+- Callbacks are no longer kept when the glasses answer with an error
+- Firmware versions are compared number by number, and `compareFirmwareAtLeast` no longer crashes when the version is unknown
+
 ## Version 4.5.5
 
 ### Fixes

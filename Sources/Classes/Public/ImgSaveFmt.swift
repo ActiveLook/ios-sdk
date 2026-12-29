@@ -21,6 +21,7 @@ import Foundation
     case MONO_1BPP = 1  ///1bpp, transformed into 4bpp by the firmware before saving
     case MONO_4BPP_HEATSHRINK = 2 ///4bpp with Heatshrink compression, decompressed into 4bpp by the firmware before saving
     case MONO_4BPP_HEATSHRINK_SAVE_COMP = 3 ///4bpp with Heatshrink compression, stored compressed, decompressed into 4bpp before display
+    case RG_COLOR_8BPP = 0x0A ///8bpp red-green color with Heatshrink compression, only for color glasses
 }
 
 /// Supported image streaming format

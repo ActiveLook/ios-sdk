@@ -19,7 +19,7 @@ in your Podfile:
 ```
 pod 'ActiveLookSDK',
     :git => 'https://github.com/ActiveLook/ios-sdk.git',
-    :tag = 'v4.5.5'
+    :tag = 'v4.6.0'
 ```
 
 Then run the command:
@@ -36,6 +36,23 @@ To access Core Bluetooth APIs on apps linked on or after iOS 13, fill in the
 `NSBluetoothAlwaysUsageDescription` key in your app's `Info.plist`.
 
 Also, add the `App Transport Security Settings` dictionary with the `Allow Arbitrary Loads` key set to `YES`.
+
+## Engo 3 (color glasses)
+
+Engo 3 has a red-green display. Check `glasses.isColorCapable()` before using colors:
+
+```swift
+if glasses.isColorCapable() {
+    glasses.color(level: 0x3C)      // a red-green color code
+} else {
+    glasses.color(level: 15)        // a grey level, between 0 and 15
+}
+```
+
+- The color codes are in the palette of the [ActiveLook API documentation](https://github.com/ActiveLook/Activelook-API-Documentation).
+- On these glasses, `color` and `txt` expect a color code. Use `grayscale(level:)` for a grey level.
+- `imgSave(id:image:imgSaveFmt:)` with `.RG_COLOR_8BPP` picks the closest color of the palette for each pixel. This is an approximation: for example, the display has no blue, so blue becomes black. To choose the codes yourself, use `imgSave(id:imageData:imgSaveFmt:)`.
+- The firmware can be updated from iOS, but not from watchOS.
 
 ## Example
 

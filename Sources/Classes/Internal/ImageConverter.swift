@@ -18,9 +18,17 @@ import UIKit
 import Heatshrink
 #endif
 
-internal class ImageConverter {
+/// Encoding of images for the glasses
+public class ImageConverter {
     
     internal func getImageData(img: UIImage, fmt: ImgSaveFmt) -> ImageData{
+        if fmt == .RG_COLOR_8BPP {
+            let (width, pixels) = ImageMDP08.convertRG8bpp(image: img)
+            return ImageData(width: UInt16(width),
+                             data: ImageConverter.compressHeatshrink(pixels),
+                             size: UInt32(pixels.count))
+        }
+
         let matrix : [[Int]] = convert(img: img, fmt: fmt)
         let width : Int = matrix[0].count
         var cmds : [UInt8] = []
@@ -109,6 +117,9 @@ internal class ImageConverter {
         case .MONO_4BPP_HEATSHRINK, .MONO_4BPP_HEATSHRINK_SAVE_COMP:
             convert = ImageMDP05().convertDefault(image: img)
             break
+        case .RG_COLOR_8BPP:
+            // Handled by ImageMDP08
+            break
         }
         
         return convert;
@@ -161,8 +172,14 @@ internal class ImageConverter {
     }
     
     private func getCmdCompress4BppHeatshrink(encodedImg: Data) -> [UInt8]{
+        return ImageConverter.compressHeatshrink([UInt8](encodedImg))
+    }
+
+    /// Compress encoded pixels as expected by the glasses, to build an `ImageData` in one of the Heatshrink formats.
+    /// - Parameter encodedImg: The encoded pixels. Their count is the `size` to give to `ImageData`.
+    public static func compressHeatshrink(_ encodedImg: [UInt8]) -> [UInt8] {
         let encoder = RNHeatshrinkEncoder(windowSize: 8, andLookaheadSize: 4)
-        return [UInt8](encoder.encode(encodedImg))
+        return [UInt8](encoder.encode(Data(encodedImg)))
     }
     
     private func getCmd1Bpp(matrix : [[Int]]) -> [[UInt8]]{

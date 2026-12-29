@@ -441,24 +441,10 @@ internal final class VersionChecker: NSObject {
             return
         }
 
-        let fwString = characteristic.valueAsUTF8
+        let fwVers = FirmwareVersion.parse(characteristic.valueAsUTF8)
 
-        let components = fwString.components(
-            separatedBy: .decimalDigits.inverted).filter(
-                { $0 != "" }).map({
-                    Int($0) })
-
-        let major = Int(components[0] ?? 0)
-        let minor = Int(components[1] ?? 0)
-        let patch = Int(components[2] ?? 0)
-
-        dlog(message: "firmware Vers: \(major).\(minor).\(patch)",
+        dlog(message: "firmware Vers: \(fwVers.version)",
              line: #line, function: #function, file: #fileID)
-
-        let fwVers = FirmwareVersion(major: major,
-                                     minor: minor,
-                                     patch: patch,
-                                     extra: nil, path: nil, error: nil)
 
         sdk.updateParameters.set(version: fwVers, for: .device)
 

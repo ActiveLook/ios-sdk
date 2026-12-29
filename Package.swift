@@ -17,7 +17,7 @@ let package = Package(
     dependencies: [
         .package(
             url: "https://github.com/NordicSemiconductor/IOS-nRF-Connect-Device-Manager.git",
-            .exact("1.9.0")
+            .upToNextMinor(from: "1.15.2")
         )
     ],
     targets: [
@@ -25,7 +25,12 @@ let package = Package(
             name: "ActiveLookSDK",
             dependencies: [
                 "Heatshrink",
-                .product(name: "iOSMcuManagerLibrary", package: "IOS-nRF-Connect-Device-Manager")
+                // Nordic's library does not support watchOS.
+                .product(
+                    name: "iOSMcuManagerLibrary",
+                    package: "IOS-nRF-Connect-Device-Manager",
+                    condition: .when(platforms: [.iOS, .macCatalyst])
+                )
             ],
             path: "Sources",
             exclude: ["Heatshrink"]),
@@ -34,6 +39,6 @@ let package = Package(
             path: "Sources/Heatshrink"),
         .testTarget(
             name: "ActiveLookSDKTests",
-            dependencies: ["ActiveLookSDK"]),
+            dependencies: ["ActiveLookSDK", "Heatshrink"]),
     ]
 )

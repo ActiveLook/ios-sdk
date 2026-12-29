@@ -127,11 +127,10 @@ public class Glasses {
     // the corresponding callback returning the response data as a byte array ([UInt8]).
     private var pendingQueries: [UInt8: (CommandResponseData) -> Void]
     
-    // A buffer used to squash response chunks into a single CommandResponseData
-    private var responseBuffer: [UInt8]?
-    
-    // The expected size of the response buffer
-    private var expectedResponseBufferLength: Int
+    // Rebuilds the responses from the notifications of the glasses
+    private var responseAssembler = ResponseAssembler()
+
+    private var writeWithResponse = true
     
     private var deviceInformationService: CBService? {
         return peripheral.getService(withUUID: CBUUID.DeviceInformationService)
@@ -186,12 +185,10 @@ public class Glasses {
         
         self.queryId = 0x00
         self.pendingQueries = [:]
-        self.responseBuffer = nil
-        self.expectedResponseBufferLength = 0
         // MTU not retrieved dynamically as maximumWriteValueLength() is flawed for now...
         // self.availableMTU = (self.peripheral.maximumWriteValueLength(for: .withResponse)) / 2 - 3
         self.availableMTU = 256 - 3
-        self.commandQueue = ConcurrentDataQueue(using: self.availableMTU)
+        self.commandQueue = ConcurrentDataQueue()
         self.flowControlState = .on
         self.rxCharacteristicState = .available
         self.peripheralDelegate = PeripheralDelegate()
@@ -313,50 +310,76 @@ public class Glasses {
     /// sends the bytes queued in commandQueue
     private func sendBytes()
     {
-        if flowControlState != FlowControlState.on { return }
+        while flowControlState == .on, rxCharacteristicState == .available, let rxCharacteristic = rxCharacteristic {
 
-        if rxCharacteristicState == .busy { return }
-        
-        guard let value = commandQueue.dequeue() else {
+            let type = writeType(for: rxCharacteristic)
+            var maxLength = availableMTU
+
+            if type == .withoutResponse {
+                guard peripheral.canSendWriteWithoutResponse else {
+                    // `peripheralIsReady(toSendWriteWithoutResponse:)` will resume
+                    return
+                }
+                // Longer writes are silently dropped by CoreBluetooth
+                maxLength = min(maxLength, peripheral.maximumWriteValueLength(for: .withoutResponse))
+            }
+
+            guard let value = commandQueue.dequeue(maxLength: maxLength) else {
+                if isUpdating {
+                    dlog(message: "Config ALooK updated",
+                         line: #line, function: #function, file: #fileID)
+
+                    isUpdating = false
+                    currentProgress = 0
+                    successClosure?()
+                }
+                return
+            }
+
             if isUpdating {
-                dlog(message: "Config ALooK updated",
+                let elementsLeft = commandQueue.count
+                dlog(message: "\(elementsLeft) left",
                      line: #line, function: #function, file: #fileID)
-
-                isUpdating = false
-                currentProgress = 0
-                successClosure?()
+                let progress: Double = Double(100) - Double(elementsLeft * 99) / Double(configSize)
+                if progress > currentProgress {
+                    currentProgress = progress
+                    sdk?.updateParameters.notify(.updatingConfig, progress)
+                }
             }
-            return
-        }
 
-        if isUpdating {
-            let elementsLeft = commandQueue.count
-            dlog(message: "\(elementsLeft) left",
-                 line: #line, function: #function, file: #fileID)
-            let progress: Double = Double(100) - Double(elementsLeft * 99) / Double(configSize)
-            if progress > currentProgress {
-                currentProgress = progress
-                sdk?.updateParameters.notify(.updatingConfig, progress)
+            if type == .withResponse {
+                // `didWriteValueFor` will make it available
+                rxCharacteristicState = .busy
             }
-        }
-
-        if let rxCharacteristic = rxCharacteristic {
-            peripheral.writeValue(value, for: rxCharacteristic, type: .withResponse)
-            rxCharacteristicState = .busy
+            peripheral.writeValue(value, for: rxCharacteristic, type: type)
         }
     }
-    
+
+    private func writeType(for characteristic: CBCharacteristic) -> CBCharacteristicWriteType
+    {
+        // The initializer and the firmware updater replace the delegate, and rely on `didWriteValueFor`
+        let isOwnDelegate = peripheral.delegate === peripheralDelegate
+
+        if writeWithResponse || !isOwnDelegate || !characteristic.properties.contains(.writeWithoutResponse) {
+            return .withResponse
+        }
+        return .withoutResponse
+    }
+
     private func handleTxNotification(withData data: Data) {
-        let bytes = [UInt8](data)
-        //print("received notification for tx characteristic with data: \(bytes)")
-        
-        if responseBuffer != nil { // If we're currently filling up the response buffer, handle differently
-            handleChunkedResponse(withData: bytes)
+        for frame in responseAssembler.append([UInt8](data)) {
+            handleResponse(frame)
+        }
+    }
+
+    private func handleResponse(_ frame: ResponseFrame)
+    {
+        if frame.commandId == CommandID.error.rawValue {
+            print("command failed: \(frame.data)")
+            // The callback expects the data of a successful response
+            if let queryId = frame.queryId.first { pendingQueries[queryId] = nil }
             return
         }
-
-        // TODO: Raise error
-        guard data.count >= 6 else { return } // Header + CommandID + CommandFormat + QueryID + Length + Footer
 
         let handledCommandIDs: [UInt8] = [
             CommandID.battery, CommandID.vers, CommandID.settings, CommandID.imgList,
@@ -364,78 +387,11 @@ public class Glasses {
             CommandID.rConfigID, CommandID.cfgRead, CommandID.cfgList, CommandID.cfgGetNb,
             CommandID.cfgFreeSpace, CommandID.fontList, CommandID.pageGet, CommandID.pageList
         ].map({$0.rawValue})
-        
-        let commandId = bytes[1]
-        let commandFormat = bytes[2]
 
-        guard handledCommandIDs.contains(commandId) else { return } // TODO Log
-        guard commandFormat == 0x01 || commandFormat == 0x11 else { return } // TODO Log
-        
-        let totalLength: Int = commandFormat == 0x01 ? Int(bytes[3]) : Int.fromUInt16ByteArray(bytes: [bytes[3], bytes[4]])
-        
-        if totalLength == data.count {
-            handleCompleteResponse(withData: bytes)
-        } else {
-            expectedResponseBufferLength = totalLength
-            handleChunkedResponse(withData: bytes)
-        }
-    }
-    
-    private func handleCompleteResponse(withData data: [UInt8])
-    {
-        // TODO: Raise error
-        guard data.count >= 6 else { return } // Header + CommandID + CommandFormat + QueryID + Length + Footer
+        guard handledCommandIDs.contains(frame.commandId) else { return } // TODO Log
+        guard frame.queryId.count == 1 else { return } // TODO Log
 
-        let header = data[0]
-        let footer = data[data.count - 1]
-        guard header == 0xFF else { return } // TODO Raise error
-        guard footer == 0xAA else { return } // TODO Raise error
-
-        let commandFormat = data[2]
-        let queryId = commandFormat == 0x01 ? data[4] : data[5]
-        
-        var commandData: [UInt8] = []
-        let commandDataStartIndex = commandFormat == 0x01 ? 5 : 6
-        
-        if commandDataStartIndex <= (data.count - 1 - 1) { // Else there is no data
-            commandData = Array(data[commandDataStartIndex...(data.count - 1 - 1)])
-        }
-
-        if let callback = pendingQueries[queryId] {
-            callback(commandData)
-            pendingQueries[queryId] = nil
-        }
-    }
-    
-    // Handle chuncked responses (Glasses will answer as 20 bytes chunks if response is longer)
-    //
-    // We cannot reliably check for the presence of headers and footers as each chunk may contain any data.
-    // Instead, we're adding every chunk of data we receive to a buffer until the expected response length is reached.
-    //
-    // If some chunks are dropped / never received, we will, for now, incorrectly push data to the response buffer until
-    // the expected response length is reached.
-    private func handleChunkedResponse(withData data: [UInt8]) {
-        if responseBuffer == nil { responseBuffer = [] } // Create response buffer if first chunk
-
-        responseBuffer!.append(contentsOf: data)
-                
-        guard responseBuffer!.count <= expectedResponseBufferLength else {
-            print("buffer overflow error: \(data)") // TODO Raise error
-            return
-        }
-
-        if responseBuffer!.count == expectedResponseBufferLength {
-
-            guard responseBuffer![0] == 0xFF, responseBuffer![responseBuffer!.count - 1] == 0xAA else {
-                print("buffer format error") // TODO Raise error
-                return
-            }
-
-            let completeData = responseBuffer!
-            handleCompleteResponse(withData: completeData)
-            responseBuffer = nil
-            expectedResponseBufferLength = 0
-        }
+        pendingQueries.removeValue(forKey: frame.queryId[0])?(frame.data)
     }
 
 
@@ -517,12 +473,22 @@ public class Glasses {
     /// Compare the firmware against a certain version
     /// - Parameter version: the version to compare to
     public func compareFirmwareAtLeast(version: String) -> ComparisonResult {
-        let version = "v\(version).0b"
-        let gVersion = self.getDeviceInformation().firmwareVersion
-        guard let gVersion = gVersion else { fatalError("gVersion not set") }
-        return version.compare(gVersion, options: .numeric)
+        guard let gVersion = self.getDeviceInformation().firmwareVersion else { return .orderedDescending }
+        return FirmwareVersion.parse(version).compare(to: FirmwareVersion.parse(gVersion))
     }
     
+    /// Whether the glasses have a color display (Engo 3), rather than a grey level one.
+    public func isColorCapable() -> Bool {
+        return getDeviceInformation().hasColorDisplay
+    }
+
+    /// Choose how commands are written over Bluetooth. By default, the glasses acknowledge every write.
+    /// - Parameter on: false to write without response, which is faster but not acknowledged. It is ignored if the glasses do not support it.
+    public func setWriteWithResponse(_ on: Bool) {
+        writeWithResponse = on
+        sendBytes()
+    }
+
     /// load a configuration file
     public func loadConfiguration(cfg: [String]) -> Void {
         for line in cfg {
@@ -664,8 +630,15 @@ public class Glasses {
     
     /// Sets the grey level used to draw the next graphical element
     /// - Parameter level: The grey level to be used between 0 and 15
+    public func grayscale(level: UInt8) {
+        sendCommand(id: .grayscale, withValue: level)
+    }
+
+    /// Sets the color used to draw the next graphical element
+    /// - Parameter level: On color glasses (see `isColorCapable()`), a red-green color code between 0 and 255, from the
+    ///   palette of the ActiveLook API documentation. On other glasses, a grey level between 0 and 15.
     public func color(level: UInt8) {
-        sendCommand(id: .color, withValue: level)
+        sendCommand(id: isColorCapable() ? .color : .grayscale, withValue: level)
     }
     
     /// Set a pixel on at the corresponding coordinates
@@ -771,7 +744,8 @@ public class Glasses {
     ///   - y: The y coordinate of the start of the string
     ///   - rotation: The rotation of the drawn text
     ///   - font: The id of the font used to draw the string
-    ///   - color: The color used to draw the string, between 0 and 15
+    ///   - color: The color used to draw the string: a color code between 0 and 255 on color glasses
+    ///     (see `isColorCapable()`), a grey level between 0 and 15 on other glasses
     ///   - string: The string to draw
     public func txt(x: Int16, y: Int16, rotation: TextRotation, font: UInt8, color: UInt8, string: String) {
         var data: [UInt8] = []
@@ -783,7 +757,7 @@ public class Glasses {
         data.append(color)
         data.append(contentsOf: string.asNullTerminatedUInt8Array)
         
-        sendCommand(id: .txt, withData: data)
+        sendCommand(id: isColorCapable() ? .txtColor : .txt, withData: data)
     }
 
 
@@ -874,7 +848,36 @@ public class Glasses {
             case .MONO_4BPP_HEATSHRINK_SAVE_COMP:
                 imgSave4bppHeatShrinkSaveComp(id: id, image: image)
             break
+            case .RG_COLOR_8BPP:
+                imgSaveRGColor8bpp(id: id, image: image)
+            break
         }
+    }
+
+    /// Save an image that is already encoded.
+    /// - Parameters:
+    ///     - id: The id of the image to save
+    ///     - imageData: The encoded image. For Heatshrink formats, including `RG_COLOR_8BPP`, `data` must be compressed
+    ///       with `ImageConverter.compressHeatshrink(_:)` and `size` must be the size before compression.
+    ///     - imgSaveFmt: The format of the encoded image
+    public func imgSave(id: UInt8, imageData: ImageData, imgSaveFmt: ImgSaveFmt) {
+        sendCommand(id: .imgSave, withData: imageData.saveHeader(id: id, fmt: imgSaveFmt))
+
+        for chunk in imageData.data.chunked(into: imageData.chunkSize(max: chunkSize, fmt: imgSaveFmt)) {
+            sendCommand(id: .imgSave, withData: chunk) // TODO This will probably cause unhandled overflow if the image is too big
+        }
+    }
+
+    /// Save an image in color. Only for color glasses, see `isColorCapable()`.
+    ///
+    /// The display only has shades of red, green and their mixes: each pixel is saved with the closest one.
+    /// To choose the colors, encode the image yourself and use `imgSave(id:imageData:imgSaveFmt:)`.
+    /// - Parameters:
+    ///     - id: The id of the image to save
+    ///     - image: The image that will be saved
+    public func imgSaveRGColor8bpp(id: UInt8, image: UIImage) {
+        let imgSaveFmt = ImgSaveFmt.RG_COLOR_8BPP
+        imgSave(id: id, imageData: ImageConverter().getImageData(img: image, fmt: imgSaveFmt), imgSaveFmt: imgSaveFmt)
     }
     
     /// Save a 4bpp image of the specified width.
@@ -942,20 +945,7 @@ public class Glasses {
     ///     - image: The image that will be saved
     public func imgSave4bpp(id: UInt8, image: UIImage) {
         let imgSaveFmt = ImgSaveFmt.MONO_4BPP
-        
-        let imageData =  ImageConverter().getImageData(img: image, fmt: imgSaveFmt)
-    
-        var firstChunkData: [UInt8] = [id]
-        firstChunkData.append(contentsOf: imageData.size.asUInt8Array)
-        firstChunkData.append(contentsOf: imageData.width.asUInt8Array)
-        firstChunkData.append(imgSaveFmt.rawValue)
-    
-        sendCommand(id: .imgSave, withData: firstChunkData)
-        let chunkedImageData = imageData.data.chunked(into: chunkSize) // 512 - ( Header + CmdID + CmdFormat + QueryId + Length on 2 bytes + Footer)
-                
-        for chunk in chunkedImageData {
-            sendCommand(id: .imgSave, withData: chunk) // TODO This will probably cause unhandled overflow if the image is too big
-        }
+        imgSave(id: id, imageData: ImageConverter().getImageData(img: image, fmt: imgSaveFmt), imgSaveFmt: imgSaveFmt)
     }
     
     /// Save an image of the specified width and on a 1bpp format.
@@ -994,42 +984,18 @@ public class Glasses {
     /// - Parameters:
     ///     - id: The id of the image to display
     ///     - image: The image that will be saved
-    public func imgSave4bppHeatShrink(id: UInt8, image: UIImage){
+    public func imgSave4bppHeatShrink(id: UInt8, image: UIImage) {
         let imgSaveFmt = ImgSaveFmt.MONO_4BPP_HEATSHRINK
-        let imageData =  ImageConverter().getImageData(img: image, fmt: imgSaveFmt)
-
-        var firstChunkData: [UInt8] = [id]
-        firstChunkData.append(contentsOf: imageData.size.asUInt8Array)
-        firstChunkData.append(contentsOf: imageData.width.asUInt8Array)
-        firstChunkData.append(imgSaveFmt.rawValue)
-
-        sendCommand(id: .imgSave, withData: firstChunkData)
-        let chunkedImageData = imageData.data.chunked(into: chunkSize) // 512 - ( Header + CmdID + CmdFormat + QueryId + Length on 2 bytes + Footer)
-                
-        for chunk in chunkedImageData {
-            sendCommand(id: .imgSave, withData: chunk) // TODO This will probably cause unhandled overflow if the image is too big
-        }
+        imgSave(id: id, imageData: ImageConverter().getImageData(img: image, fmt: imgSaveFmt), imgSaveFmt: imgSaveFmt)
     }
     
     /// Save an image of the specified width and on a 4bpp format with Heatshrink compression, stored compressed, decompressed into 4bpp before display
     /// - Parameters:
     ///     - id: The id of the image to display
     ///     - image: The image that will be saved
-    public func imgSave4bppHeatShrinkSaveComp(id: UInt8, image: UIImage){
+    public func imgSave4bppHeatShrinkSaveComp(id: UInt8, image: UIImage) {
         let imgSaveFmt = ImgSaveFmt.MONO_4BPP_HEATSHRINK_SAVE_COMP
-        let imageData =  ImageConverter().getImageData(img: image, fmt: imgSaveFmt)
-
-        var firstChunkData: [UInt8] = [id]
-        firstChunkData.append(contentsOf: imageData.size.asUInt8Array)
-        firstChunkData.append(contentsOf: imageData.width.asUInt8Array)
-        firstChunkData.append(imgSaveFmt.rawValue)
-
-        sendCommand(id: .imgSave, withData: firstChunkData)
-        let chunkedImageData = imageData.data.chunked(into: chunkSize) // 512 - ( Header + CmdID + CmdFormat + QueryId + Length on 2 bytes + Footer)
-                
-        for chunk in chunkedImageData {
-            sendCommand(id: .imgSave, withData: chunk) // TODO This will probably cause unhandled overflow if the image is too big
-        }
+        imgSave(id: id, imageData: ImageConverter().getImageData(img: image, fmt: imgSaveFmt), imgSaveFmt: imgSaveFmt)
     }
     
     /// Stream an image on display without saving it in memory and on a 1bpp format.
@@ -1963,6 +1929,12 @@ public class Glasses {
             
             //print("peripheral did write value for characteristic: ", characteristic.uuid)
         }
+
+
+        public func peripheralIsReady(toSendWriteWithoutResponse peripheral: CBPeripheral)
+        {
+            parent?.sendBytes()
+        }
     }
 
     
@@ -1974,20 +1946,14 @@ public class Glasses {
 
         private let dispatchQueue = DispatchQueue(label: "com.activelook.queueOperations",
                                                   attributes: .concurrent)
-        private var mtu: Int
         private var elements: [Data]
         
         var isEmpty: Bool { return elements.isEmpty }
         var count: Int { return elements.count }
 
         
-        init( using mtu: Int = 20,
-              with elements: [Data] = [] )
+        init( with elements: [Data] = [] )
         {
-            dlog(message: "mtu: \(mtu)", 
-                 line: #line, function: #function, file: #fileID)
-
-            self.mtu = mtu
             self.elements = elements
         }
 
@@ -2036,13 +2002,13 @@ public class Glasses {
             }
         }
 
-        mutating func dequeue() -> Data?
+        mutating func dequeue(maxLength: Int) -> Data?
         {
             return dispatchQueue.sync(flags: .barrier)
             {
                 var cmdStack = Data([])
-                while cmdStack.count < mtu && !self.elements.isEmpty {
-                    let remaining = mtu - cmdStack.count
+                while cmdStack.count < maxLength && !self.elements.isEmpty {
+                    let remaining = maxLength - cmdStack.count
                     let first = self.elements.removeFirst()
                     if first.count <= remaining {
                         cmdStack.append(contentsOf: first)
