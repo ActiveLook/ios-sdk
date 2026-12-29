@@ -1,5 +1,11 @@
 # CHANGELOG
 
+## Unreleased
+
+### Fixes
+
+- `imgStream` with the `MONO_1BPP` format uses the given `y` position
+
 ## Version 4.5.5
 
 ### Fixes

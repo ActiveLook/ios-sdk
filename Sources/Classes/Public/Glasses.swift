@@ -928,7 +928,7 @@ public class Glasses {
     public func imgStream(image: UIImage, x: Int16, y: Int16, imgStreamFmt: ImgStreamFmt) {
         switch imgStreamFmt{
             case .MONO_1BPP:
-            imgStream1bpp(image: image, x: x, y: x)
+            imgStream1bpp(image: image, x: x, y: y)
             break
         case .MONO_4BPP_HEATSHRINK:
             imgStream4bppHeatShrink(image: image, x: x, y: y)
